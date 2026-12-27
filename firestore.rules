@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    // Role is chosen once at sign-up and cannot be changed from the app.
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role in ['student', 'instructor'];
+    }
+
+    match /courses/{courseId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && role() == 'instructor'
+        && request.resource.data.instructorId == request.auth.uid;
+      allow update: if signedIn() && resource.data.instructorId == request.auth.uid
+        && request.resource.data.instructorId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.instructorId == request.auth.uid;
+    }
+
+    match /progress/{progressId} {
+      // A student may look up their own record before it exists (not yet enrolled).
+      allow get: if signedIn() && (
+        (resource == null && progressId.matches(request.auth.uid + '_.*'))
+        || resource.data.uid == request.auth.uid
+        || resource.data.instructorId == request.auth.uid);
+      allow list: if signedIn() && (
+        resource.data.uid == request.auth.uid
+        || resource.data.instructorId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && progressId == request.auth.uid + '_' + request.resource.data.courseId
+        && request.resource.data.instructorId ==
+          get(/databases/$(database)/documents/courses/$(request.resource.data.courseId)).data.instructorId;
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.courseId == resource.data.courseId
+        && request.resource.data.instructorId == resource.data.instructorId;
+    }
+  }
+}
